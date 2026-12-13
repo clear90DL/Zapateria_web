@@ -1,0 +1,105 @@
+import authRoutes from './routes/auth.routes.js';
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import morgan from 'morgan';
+import cookieParser from 'cookie-parser';
+import dotenv from 'dotenv';
+
+import healthRoutes from './routes/health.routes.js';
+import rolRoutes from './routes/rol.routes.js';
+import usuarioRoutes from './routes/usuario.routes.js';
+
+import {
+    notFound,
+    errorHandler
+} from './middlewares/error.middleware.js';
+
+dotenv.config();
+
+const app = express();
+
+// ==========================================
+// MIDDLEWARES
+// ==========================================
+
+// Seguridad HTTP
+app.use(helmet());
+
+// Configuracion CORS
+app.use(cors({
+    origin: process.env.FRONTEND_URL,
+    credentials: true,
+    methods: [
+        'GET',
+        'POST',
+        'PUT',
+        'PATCH',
+        'DELETE'
+    ],
+    allowedHeaders: [
+        'Content-Type',
+        'Authorization'
+    ]
+}));
+
+// Procesar JSON
+app.use(express.json({
+    limit: '1mb'
+}));
+
+// Procesar formularios
+app.use(express.urlencoded({
+    extended: true,
+    limit: '1mb'
+}));
+
+// Procesar cookies
+app.use(cookieParser());
+
+// Registro de solicitudes HTTP
+app.use(morgan(
+    process.env.NODE_ENV === 'development'
+        ? 'dev'
+        : 'combined'
+));
+
+// ==========================================
+// RUTA PRINCIPAL
+// ==========================================
+
+app.get('/', (req, res) => {
+
+    res.json({
+        success: true,
+        application: "CHINO'S SHOES",
+        description: 'Sistema web de punto de venta e inventario',
+        version: '1.0.0',
+        status: 'online'
+    });
+});
+
+// ==========================================
+// RUTAS API REST
+// ==========================================
+
+app.use('/api/v1/health', healthRoutes);
+app.use('/api/v1/auth', authRoutes);
+// Nueva ruta
+app.use('/api/v1/roles', rolRoutes);
+app.use('/api/v1/usuarios', usuarioRoutes);
+// Aqui agregaremos los modulos:
+// app.use('/api/v1/auth', authRoutes);
+// app.use('/api/v1/usuarios', usuariosRoutes);
+// app.use('/api/v1/productos', productosRoutes);
+// app.use('/api/v1/inventario', inventarioRoutes);
+// app.use('/api/v1/ventas', ventasRoutes);
+
+// ==========================================
+// MANEJO DE ERRORES
+// ==========================================
+
+app.use(notFound);
+app.use(errorHandler);
+
+export default app;
