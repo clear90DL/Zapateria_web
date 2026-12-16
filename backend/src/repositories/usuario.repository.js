@@ -365,18 +365,65 @@ export const updateUserAccess = async (
             }
         }
 
-        await connection.execute(`
-            UPDATE usuarios
-            SET
-                estado = ?,
-                id_rol = ?,
-                fecha_actualizacion = NOW()
-            WHERE id_usuario = ?
-        `, [
-            nuevoEstado,
-            nuevoRol,
-            idUsuario
-        ]);
+        // Detectar cambios reales de acceso
+const cambioRol =
+    Number(nuevoRol) !== Number(usuario.id_rol);
+
+const cambioEstado =
+    nuevoEstado !== usuario.estado;
+
+// Actualizar acceso del usuario
+await connection.execute(`
+    UPDATE usuarios
+    SET
+        estado = ?,
+        id_rol = ?,
+        fecha_actualizacion = NOW()
+    WHERE id_usuario = ?
+`, [
+    nuevoEstado,
+    nuevoRol,
+    idUsuario
+]);
+
+// Determinar motivo de revocación
+let motivoRevocacion = null;
+
+if (cambioEstado && nuevoEstado === 'bloqueado') {
+
+    motivoRevocacion = 'cuenta_bloqueada';
+
+} else if (cambioEstado && nuevoEstado === 'inactivo') {
+
+    motivoRevocacion = 'cuenta_desactivada';
+
+} else if (cambioRol) {
+
+    motivoRevocacion = 'cambio_rol';
+
+}
+
+// Revocar sesiones cuando cambian los accesos
+if (motivoRevocacion) {
+
+    await connection.execute(`
+        UPDATE sesiones_usuario
+        SET
+            fecha_revocacion = UTC_TIMESTAMP(),
+            motivo_revocacion = ?
+        WHERE id_usuario = ?
+          AND fecha_revocacion IS NULL
+          AND fecha_expiracion > UTC_TIMESTAMP()
+    `, [
+        motivoRevocacion,
+        idUsuario
+    ]);
+
+}
+
+await connection.commit();
+
+return true;
 
         await connection.commit();
 
@@ -392,4 +439,239 @@ export const updateUserAccess = async (
         connection.release();
 
     }
+};
+// Registrar comprador y cliente de forma transaccional
+export const createBuyer = async (datos) => {
+
+    const connection = await pool.getConnection();
+
+    try {
+
+        await connection.beginTransaction();
+
+        // Obtener automáticamente el rol Comprador
+        const [roles] = await connection.execute(`
+            SELECT id_rol, estado
+            FROM roles
+            WHERE nombre = ?
+            FOR UPDATE
+        `, ['Comprador']);
+
+        const rol = roles[0];
+
+        if (!rol || Number(rol.estado) !== 1) {
+
+            const error = new Error(
+                'El registro de compradores no está disponible'
+            );
+
+            error.statusCode = 503;
+
+            throw error;
+        }
+
+        // Registrar la cuenta de usuario
+        const [resultadoUsuario] = await connection.execute(`
+            INSERT INTO usuarios (
+                id_rol,
+                nombre,
+                apellido,
+                correo,
+                telefono,
+                password_hash,
+                estado
+            )
+            VALUES (?, ?, ?, ?, ?, ?, 'activo')
+        `, [
+            rol.id_rol,
+            datos.nombre,
+            datos.apellido,
+            datos.correo,
+            datos.telefono || null,
+            datos.password_hash
+        ]);
+
+        const idUsuario = resultadoUsuario.insertId;
+
+        // Registrar al cliente vinculado con el usuario
+        const [resultadoCliente] = await connection.execute(`
+            INSERT INTO clientes (
+                id_usuario,
+                nombre,
+                apellido,
+                correo,
+                telefono,
+                estado
+            )
+            VALUES (?, ?, ?, ?, ?, 'activo')
+        `, [
+            idUsuario,
+            datos.nombre,
+            datos.apellido,
+            datos.correo,
+            datos.telefono || null
+        ]);
+
+        const idCliente = resultadoCliente.insertId;
+
+        // Confirmar ambas operaciones
+        await connection.commit();
+
+        return {
+            id_usuario: idUsuario,
+            id_cliente: idCliente,
+            id_rol: rol.id_rol,
+            nombre: datos.nombre,
+            apellido: datos.apellido,
+            correo: datos.correo,
+            telefono: datos.telefono || null,
+            estado: 'activo',
+            rol: 'Comprador'
+        };
+
+    } catch (error) {
+
+        // Deshacer operaciones en caso de error
+        await connection.rollback();
+
+        throw error;
+
+    } finally {
+
+        // Liberar conexión al pool
+        connection.release();
+
+    }
+
+};
+// Consultar credenciales para cambio de contraseña
+export const findUserCredentials = async (idUsuario) => {
+
+    const [rows] = await pool.execute(`
+        SELECT
+            id_usuario,
+            password_hash,
+            estado
+        FROM usuarios
+        WHERE id_usuario = ?
+        LIMIT 1
+    `, [idUsuario]);
+
+    return rows[0] || null;
+
+};
+
+// Actualizar contraseña y revocar sesiones
+export const updatePasswordAndRevokeSessions = async (
+    idUsuario,
+    passwordHashActual,
+    passwordHashNuevo,
+    jti
+) => {
+
+    const connection = await pool.getConnection();
+
+    const crearError = (message, statusCode) =>
+        Object.assign(new Error(message), { statusCode });
+
+    try {
+
+        await connection.beginTransaction();
+
+        // Bloquear registro del usuario
+        const [usuarios] = await connection.execute(`
+            SELECT
+                id_usuario,
+                password_hash,
+                estado
+            FROM usuarios
+            WHERE id_usuario = ?
+            FOR UPDATE
+        `, [idUsuario]);
+
+        const usuario = usuarios[0];
+
+        if (!usuario || usuario.estado !== 'activo') {
+
+            throw crearError(
+                'Usuario no autorizado',
+                401
+            );
+
+        }
+
+        // Comprobar cambios concurrentes de contraseña
+        if (usuario.password_hash !== passwordHashActual) {
+
+            throw crearError(
+                'Las credenciales han cambiado. Inicia sesión nuevamente',
+                409
+            );
+
+        }
+
+        // Verificar que la sesión siga activa
+        const [sesiones] = await connection.execute(`
+            SELECT id_sesion
+            FROM sesiones_usuario
+            WHERE id_usuario = ?
+              AND jti = ?
+              AND fecha_revocacion IS NULL
+              AND fecha_expiracion > UTC_TIMESTAMP()
+            FOR UPDATE
+        `, [
+            idUsuario,
+            jti
+        ]);
+
+        if (!sesiones.length) {
+
+            throw crearError(
+                'La sesión ya no está activa',
+                401
+            );
+
+        }
+
+        // Actualizar contraseña
+        await connection.execute(`
+            UPDATE usuarios
+            SET
+                password_hash = ?,
+                fecha_actualizacion = NOW()
+            WHERE id_usuario = ?
+        `, [
+            passwordHashNuevo,
+            idUsuario
+        ]);
+
+        // Revocar todas las sesiones activas
+        const [resultado] = await connection.execute(`
+            UPDATE sesiones_usuario
+            SET
+                fecha_revocacion = UTC_TIMESTAMP(),
+                motivo_revocacion = 'cambio_password'
+            WHERE id_usuario = ?
+              AND fecha_revocacion IS NULL
+              AND fecha_expiracion > UTC_TIMESTAMP()
+        `, [idUsuario]);
+
+        await connection.commit();
+
+        return {
+            sesiones_revocadas: resultado.affectedRows
+        };
+
+    } catch (error) {
+
+        await connection.rollback();
+
+        throw error;
+
+    } finally {
+
+        connection.release();
+
+    }
+
 };
