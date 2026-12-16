@@ -62,3 +62,37 @@ export const requireRole = (...roles) => {
     };
 
 };
+// Verificar al menos uno de los permisos requeridos
+export const requireAnyPermission = (...permisos) => {
+
+    return (req, res, next) => {
+
+        if (!req.usuario) {
+
+            return res.status(401).json({
+                success: false,
+                message: 'Autenticación requerida'
+            });
+
+        }
+
+        const permisosUsuario = req.usuario.permisos || [];
+
+        const autorizado = permisos.some(
+            permiso => permisosUsuario.includes(permiso)
+        );
+
+        if (!autorizado) {
+
+            return res.status(403).json({
+                success: false,
+                message: 'No tienes permisos para realizar esta operación'
+            });
+
+        }
+
+        next();
+
+    };
+
+};

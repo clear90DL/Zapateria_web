@@ -9,6 +9,7 @@ import dotenv from 'dotenv';
 import healthRoutes from './routes/health.routes.js';
 import rolRoutes from './routes/rol.routes.js';
 import usuarioRoutes from './routes/usuario.routes.js';
+import categoriaRoutes from './routes/categoria.routes.js';
 
 import {
     notFound,
@@ -88,6 +89,7 @@ app.use('/api/v1/auth', authRoutes);
 // Nueva ruta
 app.use('/api/v1/roles', rolRoutes);
 app.use('/api/v1/usuarios', usuarioRoutes);
+app.use('/api/v1/categorias', categoriaRoutes);
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
 // app.use('/api/v1/usuarios', usuariosRoutes);
