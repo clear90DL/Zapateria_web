@@ -13,6 +13,7 @@ import categoriaRoutes from './routes/categoria.routes.js';
 import marcaRoutes from './routes/marca.routes.js';
 import tallaRoutes from './routes/talla.routes.js';
 import colorRoutes from './routes/color.routes.js';
+import productoRoutes from './routes/producto.routes.js';
 
 import {
     notFound,
@@ -97,6 +98,8 @@ app.use('/api/v1/categorias', categoriaRoutes);
 app.use('/api/v1/marcas', marcaRoutes);
 app.use('/api/v1/tallas', tallaRoutes);
 app.use('/api/v1/colores', colorRoutes);
+app.use('/api/v1/productos', productoRoutes);
+
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
 // app.use('/api/v1/usuarios', usuariosRoutes);
