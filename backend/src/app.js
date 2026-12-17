@@ -15,6 +15,7 @@ import tallaRoutes from './routes/talla.routes.js';
 import colorRoutes from './routes/color.routes.js';
 import productoRoutes from './routes/producto.routes.js';
 import varianteRoutes from './routes/variante.routes.js';
+import qrRoutes from './routes/qr.routes.js';
 
 import {
     notFound,
@@ -101,6 +102,7 @@ app.use('/api/v1/tallas', tallaRoutes);
 app.use('/api/v1/colores', colorRoutes);
 app.use('/api/v1/productos', productoRoutes);
 app.use('/api/v1/variantes', varianteRoutes);
+app.use('/api/v1/qr', qrRoutes);
 
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
