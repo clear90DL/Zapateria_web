@@ -21,6 +21,7 @@ import qrRoutes from './routes/qr.routes.js';
 import imagenRoutes from './routes/imagen.routes.js';
 import almacenRoutes from './routes/almacen.routes.js';
 import inventarioRoutes from './routes/inventario.routes.js';
+import proveedorRoutes from './routes/proveedor.routes.js';
 
 import {
     notFound,
@@ -136,6 +137,7 @@ app.use('/api/v1/qr', qrRoutes);
 app.use('/api/v1/imagenes', imagenRoutes);
 app.use('/api/v1/almacenes', almacenRoutes);
 app.use('/api/v1/inventario', inventarioRoutes);
+app.use('/api/v1/proveedores', proveedorRoutes);
 
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
