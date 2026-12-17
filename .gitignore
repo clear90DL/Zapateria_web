@@ -22,3 +22,7 @@ coverage/
 # Archivos del sistema operativo
 .DS_Store
 Thumbs.db
+
+# Imágenes comerciales
+uploads/productos/*
+!uploads/productos/.gitkeep

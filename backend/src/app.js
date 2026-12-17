@@ -5,6 +5,7 @@ import helmet from 'helmet';
 import morgan from 'morgan';
 import cookieParser from 'cookie-parser';
 import dotenv from 'dotenv';
+import { fileURLToPath } from 'node:url';
 
 import healthRoutes from './routes/health.routes.js';
 import rolRoutes from './routes/rol.routes.js';
@@ -16,6 +17,8 @@ import colorRoutes from './routes/color.routes.js';
 import productoRoutes from './routes/producto.routes.js';
 import varianteRoutes from './routes/variante.routes.js';
 import qrRoutes from './routes/qr.routes.js';
+
+import imagenRoutes from './routes/imagen.routes.js';
 
 import {
     notFound,
@@ -86,6 +89,31 @@ app.get('/', (req, res) => {
     });
 });
 
+const directorioImagenes = fileURLToPath(
+    new URL('../uploads/productos/', import.meta.url)
+);
+
+app.use(
+    '/uploads/productos',
+
+    (req, res, next) => {
+
+        res.setHeader(
+            'Cross-Origin-Resource-Policy',
+            'cross-origin'
+        );
+
+        next();
+
+    },
+
+    express.static(directorioImagenes, {
+        index: false,
+        dotfiles: 'deny',
+        maxAge: '1d'
+    })
+);
+
 // ==========================================
 // RUTAS API REST
 // ==========================================
@@ -103,6 +131,7 @@ app.use('/api/v1/colores', colorRoutes);
 app.use('/api/v1/productos', productoRoutes);
 app.use('/api/v1/variantes', varianteRoutes);
 app.use('/api/v1/qr', qrRoutes);
+app.use('/api/v1/imagenes', imagenRoutes);
 
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
