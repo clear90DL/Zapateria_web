@@ -209,28 +209,163 @@ export const findAllUsers = async ({
 
 
 // Actualizar información personal
-export const updateUser = async (idUsuario, usuario) => {
+// Actualizar datos personales y sincronizar cliente
+const updatePersonalData = async (
+    idUsuario,
+    datos,
+    sesion = null
+) => {
 
-    const sql = `
-        UPDATE usuarios
-        SET
-            nombre = ?,
-            apellido = ?,
-            correo = ?,
-            telefono = ?,
-            fecha_actualizacion = NOW()
-        WHERE id_usuario = ?
-    `;
+    const connection = await pool.getConnection();
 
-    const [result] = await pool.execute(sql, [
-        usuario.nombre,
-        usuario.apellido,
-        usuario.correo,
-        usuario.telefono || null,
-        idUsuario
-    ]);
+    const crearError = (message, statusCode) =>
+        Object.assign(new Error(message), { statusCode });
 
-    return result.affectedRows;
+    try {
+
+        await connection.beginTransaction();
+
+        // Bloquear usuario
+        const [usuarios] = await connection.execute(`
+            SELECT
+                id_usuario,
+                id_rol,
+                correo,
+                estado
+            FROM usuarios
+            WHERE id_usuario = ?
+            FOR UPDATE
+        `, [idUsuario]);
+
+        const usuario = usuarios[0];
+
+        if (!usuario) {
+
+            throw crearError(
+                'Usuario no encontrado',
+                404
+            );
+        }
+
+        // Verificaciones adicionales para el perfil propio
+        if (sesion !== null) {
+
+            if (
+                usuario.estado !== 'activo' ||
+                Number(usuario.id_rol) !== Number(sesion.idRol)
+            ) {
+
+                throw crearError(
+                    'Usuario no autorizado',
+                    401
+                );
+            }
+
+            const [sesiones] = await connection.execute(`
+                SELECT id_sesion
+                FROM sesiones_usuario
+                WHERE id_usuario = ?
+                    AND jti = ?
+                    AND fecha_revocacion IS NULL
+                    AND fecha_expiracion > UTC_TIMESTAMP()
+                FOR UPDATE
+            `, [
+                idUsuario,
+                sesion.jti
+            ]);
+
+            if (!sesiones.length) {
+
+                throw crearError(
+                    'La sesión ya no está activa',
+                    401
+                );
+            }
+        }
+
+        // El perfil propio no puede cambiar el correo
+        const correo = sesion !== null
+            ? usuario.correo
+            : datos.correo;
+
+        const telefono = datos.telefono || null;
+
+        // Actualizar usuario
+        const [resultado] = await connection.execute(`
+            UPDATE usuarios
+            SET
+                nombre = ?,
+                apellido = ?,
+                correo = ?,
+                telefono = ?,
+                fecha_actualizacion = NOW()
+            WHERE id_usuario = ?
+        `, [
+            datos.nombre,
+            datos.apellido,
+            correo,
+            telefono,
+            idUsuario
+        ]);
+
+        // Sincronizar cliente cuando exista vinculación
+        await connection.execute(`
+            UPDATE clientes
+            SET
+                nombre = ?,
+                apellido = ?,
+                correo = ?,
+                telefono = ?
+            WHERE id_usuario = ?
+        `, [
+            datos.nombre,
+            datos.apellido,
+            correo,
+            telefono,
+            idUsuario
+        ]);
+
+        await connection.commit();
+
+        return resultado.affectedRows;
+
+    } catch (error) {
+
+        await connection.rollback();
+
+        throw error;
+
+    } finally {
+
+        connection.release();
+
+    }
+};
+
+// Actualización administrativa
+export const updateUser = async (
+    idUsuario,
+    usuario
+) => {
+
+    return await updatePersonalData(
+        idUsuario,
+        usuario
+    );
+};
+
+// Actualización del perfil propio
+export const updateOwnProfile = async (
+    idUsuario,
+    datos,
+    sesion
+) => {
+
+    return await updatePersonalData(
+        idUsuario,
+        datos,
+        sesion
+    );
 };
 
 

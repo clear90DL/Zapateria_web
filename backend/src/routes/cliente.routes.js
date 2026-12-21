@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import direccionRoutes from './direccion.routes.js';
 
 import * as clienteController
     from '../controllers/cliente.controller.js';
@@ -22,7 +23,7 @@ const router = Router();
 
 // Todas las rutas requieren autenticación
 router.use(authenticate);
-
+router.use(direccionRoutes);
 // Consultar estadísticas
 router.get(
     '/resumen',
