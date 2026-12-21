@@ -10,6 +10,13 @@ const DashboardPage=lazy(()=>import('./pages/Dashboard').then(m=>({default:m.Das
 const ProductsPage=lazy(()=>import('./pages/Products').then(m=>({default:m.ProductsPage})))
 const ProductDetailPage=lazy(()=>import('./pages/Products').then(m=>({default:m.ProductDetailPage})))
 const CatalogPage=lazy(()=>import('./pages/Catalogs').then(m=>({default:m.CatalogPage})))
+const InventoryPage=lazy(()=>import('./pages/Inventory').then(m=>({default:m.InventoryPage})))
+const MovementsPage=lazy(()=>import('./pages/Inventory').then(m=>({default:m.MovementsPage})))
+const SuppliersPage=lazy(()=>import('./pages/Suppliers').then(m=>({default:m.SuppliersPage})))
+const WarehousesPage=lazy(()=>import('./pages/Suppliers').then(m=>({default:m.WarehousesPage})))
+const PurchasesPage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.PurchasesPage})))
+const NewPurchasePage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.NewPurchasePage})))
+const PurchaseDetailPage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.PurchaseDetailPage})))
 const RecordsPage=lazy(()=>import('./pages/Records').then(m=>({default:m.RecordsPage})))
 function Protected(){
   const {user,checking,problem,retry,logout}=useAuth()
@@ -40,6 +47,13 @@ createRoot(document.getElementById('root')!).render(
         <Route path="productos" element={<Allowed permission="productos.ver"><ProductsPage/></Allowed>}/>
         <Route path="productos/:id" element={<Allowed permission="productos.ver"><ProductDetailPage/></Allowed>}/>
         {(['categorias','marcas','colores','tallas'] as const).map(kind=><Route key={kind} path={kind} element={<Allowed permission={kind+'.gestionar'}><CatalogPage key={kind} kind={kind}/></Allowed>}/>)}
+        <Route path="inventario" element={<Allowed permission="inventario.ver"><InventoryPage/></Allowed>}/>
+        <Route path="inventario/movimientos" element={<Allowed permission="inventario.ver"><Allowed permission="inventario.ajustar"><MovementsPage/></Allowed></Allowed>}/>
+        <Route path="almacenes" element={<Allowed permission="almacenes.ver"><WarehousesPage/></Allowed>}/>
+        <Route path="proveedores" element={<Allowed permission="proveedores.gestionar"><SuppliersPage/></Allowed>}/>
+        <Route path="compras" element={<Allowed permission="compras.ver"><PurchasesPage/></Allowed>}/>
+        <Route path="compras/nueva" element={<Allowed permission="compras.crear"><NewPurchasePage/></Allowed>}/>
+        <Route path="compras/:id" element={<Allowed permission="compras.ver"><PurchaseDetailPage/></Allowed>}/>
         <Route path="*" element={<Landing/>}/>
       </Route>
     </Route>

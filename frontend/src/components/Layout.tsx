@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import {NavLink,Outlet,useLocation} from 'react-router-dom'
-import {LayoutDashboard,ShoppingCart,PackageCheck,ClipboardList,Undo2,LogOut,Menu,X,ChevronLeft,ChevronRight,UserCircle2,Package,Tags,Tag,Palette,Ruler} from 'lucide-react'
+import {LayoutDashboard,ShoppingCart,PackageCheck,ClipboardList,Undo2,LogOut,Menu,X,ChevronLeft,ChevronRight,UserCircle2,Package,Tags,Tag,Palette,Ruler,Warehouse,Boxes,Truck,ShoppingBag} from 'lucide-react'
 import {Brand} from './common'
 import {useAuth} from '../auth/AuthProvider'
 export const links=[
@@ -13,20 +13,24 @@ export const links=[
   {to:'/admin/categorias',label:'Categorías',icon:Tags,permission:'categorias.gestionar'},
   {to:'/admin/marcas',label:'Marcas',icon:Tag,permission:'marcas.gestionar'},
   {to:'/admin/colores',label:'Colores',icon:Palette,permission:'colores.gestionar'},
-  {to:'/admin/tallas',label:'Tallas',icon:Ruler,permission:'tallas.gestionar'}
+  {to:'/admin/tallas',label:'Tallas',icon:Ruler,permission:'tallas.gestionar'},
+  {to:'/admin/inventario',label:'Inventario',icon:Boxes,permission:'inventario.ver'},
+  {to:'/admin/almacenes',label:'Almacenes',icon:Warehouse,permission:'almacenes.ver'},
+  {to:'/admin/proveedores',label:'Proveedores',icon:Truck,permission:'proveedores.gestionar'},
+  {to:'/admin/compras',label:'Compras',icon:ShoppingBag,permission:'compras.ver'}
 ]
 export function AdminLayout(){
   const {user,logout}=useAuth(),location=useLocation()
   const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(false)
   const current=links.find(x=>location.pathname===x.to||location.pathname.startsWith(x.to+'/'))
   const visible=links.filter(l=>user?.permisos.includes(l.permission))
-  const commerce=visible.filter(l=>links.indexOf(l)<5),catalog=visible.filter(l=>links.indexOf(l)>=5)
+  const commerce=visible.filter(l=>links.indexOf(l)<5),catalog=visible.filter(l=>links.indexOf(l)>=5&&links.indexOf(l)<10),operations=visible.filter(l=>links.indexOf(l)>=10)
   const renderLink=(l:typeof links[number])=><NavLink title={l.label} to={l.to} key={l.to} onClick={()=>setOpen(false)} className={({isActive})=>'nav-link '+(isActive?'active':'')}><l.icon size={20}/><span>{l.label}</span></NavLink>
   return <div className={'admin-shell '+(collapsed?'sidebar-collapsed':'')}>
     {open&&<button aria-label="Cerrar menú" className="mobile-overlay" onClick={()=>setOpen(false)}/>}
     <aside className={'sidebar '+(open?'sidebar-open':'')}>
       <div className="sidebar-top"><Brand dark/><button className="icon-btn mobile-close" onClick={()=>setOpen(false)} aria-label="Cerrar menú"><X size={21}/></button></div>
-      <nav aria-label="Navegación administrativa">{!!commerce.length&&<><div className="nav-caption">MENÚ PRINCIPAL</div>{commerce.map(renderLink)}</>}{!!catalog.length&&<><div className="nav-caption catalog-nav-caption">CATÁLOGO</div>{catalog.map(renderLink)}</>}</nav>
+      <nav aria-label="Navegación administrativa">{!!commerce.length&&<><div className="nav-caption">MENÚ PRINCIPAL</div>{commerce.map(renderLink)}</>}{!!catalog.length&&<><div className="nav-caption catalog-nav-caption">CATÁLOGO</div>{catalog.map(renderLink)}</>}{!!operations.length&&<><div className="nav-caption catalog-nav-caption">ABASTECIMIENTO</div>{operations.map(renderLink)}</>}</nav>
       <div className="sidebar-bottom"><button className="nav-link logout" onClick={logout} title="Cerrar sesión"><LogOut size={19}/><span>Cerrar sesión</span></button><button className="nav-link collapse-toggle" onClick={()=>setCollapsed(c=>!c)} title={collapsed?'Expandir menú':'Contraer menú'}>{collapsed?<ChevronRight size={20}/>:<ChevronLeft size={20}/>}<span>Contraer menú</span></button></div>
     </aside>
     <main className="main-shell">
