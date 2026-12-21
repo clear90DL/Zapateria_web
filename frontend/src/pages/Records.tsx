@@ -1,0 +1,91 @@
+import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {Search,Eye,Download,ChevronLeft,ChevronRight,X,RefreshCw,FileText} from 'lucide-react'
+import {api,errorMessage,isCancelled,unwrap,type Envelope} from '../api/client'
+import {dateText,money,Status,statusLabel,Loading,ErrorBox,Empty} from '../components/common'
+type RecordData=Record<string,unknown>
+type Pagination={pagina:number;limite:number;total:number;total_paginas:number}
+export type RecordKind='ventas'|'pedidos'|'apartados'|'devoluciones'
+type Config={title:string;single:string;id:string;folio:string;date:string;total:string;statuses:string[];pdf:string}
+const configs:Record<RecordKind,Config>={
+  ventas:{title:'Ventas',single:'Venta',id:'id_venta',folio:'numero_ticket',date:'fecha_venta',total:'total',statuses:['completada','pendiente','cancelada'],pdf:'ticket'},
+  pedidos:{title:'Pedidos',single:'Pedido',id:'id_pedido',folio:'numero_pedido',date:'fecha_pedido',total:'total',statuses:['pendiente','confirmado','preparando','enviado','entregado','cancelado'],pdf:'comprobante'},
+  apartados:{title:'Apartados',single:'Apartado',id:'id_apartado',folio:'numero_apartado',date:'fecha_apartado',total:'total',statuses:['activo','liquidado','convertido_venta','cancelado','vencido'],pdf:'comprobante'},
+  devoluciones:{title:'Devoluciones',single:'Devolución',id:'id_devolucion',folio:'numero_devolucion',date:'fecha_devolucion',total:'total_devolucion',statuses:['pendiente','aprobada','rechazada'],pdf:'comprobante'}
+}
+const str=(x:unknown)=>typeof x==='string'||typeof x==='number'?String(x):'—'
+const monetary=(x:unknown)=>typeof x==='string'||typeof x==='number'?money(x):'—'
+const objects=(x:unknown):RecordData[]=>Array.isArray(x)?x.filter(y=>typeof y==='object'&&y!==null) as RecordData[]:[]
+const fmtDate=(x:unknown)=>typeof x==='string'?dateText(x):'—'
+const canPDF=(k:RecordKind,r:RecordData)=>k==='devoluciones'?r.estado==='aprobada':k==='ventas'?r.estado!=='pendiente':true
+const pagInitial:Pagination={pagina:1,limite:10,total:0,total_paginas:0}
+function DetailDialog({kind,id,onClose}:{kind:RecordKind;id:number;onClose:()=>void}){
+  const modal=useRef<HTMLDialogElement>(null), cfg=configs[kind]
+  const [record,setRecord]=useState<RecordData|null>(null),[busy,setBusy]=useState(true),[error,setError]=useState(''),[pdfBusy,setPdfBusy]=useState(false),[pdfError,setPdfError]=useState('')
+  useEffect(()=>{modal.current?.showModal();return()=>{if(modal.current?.open)modal.current.close()}},[])
+  useEffect(()=>{
+    const c=new AbortController()
+    setBusy(true);setError('')
+    api.get<Envelope<RecordData>>('/'+kind+'/'+id,{signal:c.signal}).then(r=>setRecord(unwrap(r.data))).catch(e=>{if(!isCancelled(e))setError(errorMessage(e))}).finally(()=>{if(!c.signal.aborted)setBusy(false)})
+    return()=>c.abort()
+  },[kind,id])
+  const download=async()=>{
+    setPdfBusy(true);setPdfError('')
+    try{
+      const response=await api.get('/'+kind+'/'+id+'/'+cfg.pdf,{responseType:'blob'})
+      if(!String(response.headers['content-type']||'').includes('application/pdf'))throw new Error('El servidor no devolvió un documento PDF.')
+      const url=URL.createObjectURL(response.data)
+      const a=document.createElement('a');a.href=url;a.download=cfg.pdf+'-'+id+'.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000)
+    }catch(e){setPdfError(errorMessage(e))}finally{setPdfBusy(false)}
+  }
+  const detalles=objects(record?.detalles),pagos=objects(record?.pagos),reembolsos=objects(record?.reembolsos)
+  return <dialog className="record-dialog" ref={modal} onCancel={e=>{e.preventDefault();onClose()}} aria-labelledby="dialog-title">
+    <div className="dialog-head"><div><h2 id="dialog-title">{cfg.single} #{id}</h2>{record&&<span className="muted folio-full">{str(record[cfg.folio])}</span>}</div><button className="icon-btn" onClick={onClose} aria-label="Cerrar detalle"><X size={22}/></button></div>
+    <div className="dialog-body">
+      {busy&&<Loading/>}{error&&<ErrorBox message={error}/>}
+      {record&&<><div className="detail-summary"><div><small>Estado</small><Status value={str(record.estado)}/></div><div><small>Total</small><strong>{monetary(record[cfg.total])}</strong></div><div><small>Fecha</small><strong>{fmtDate(record[cfg.date])}</strong></div><div><small>Cliente</small><strong>{str(record.cliente)}</strong></div>
+      {typeof record.total_neto==='string'&&<div><small>Total neto</small><strong>{money(record.total_neto)}</strong></div>}
+      {typeof record.total_neto_venta==='string'&&<div><small>Total neto venta</small><strong>{money(record.total_neto_venta)}</strong></div>}
+      {typeof record.saldo_pendiente==='string'&&<div><small>Saldo pendiente</small><strong>{money(record.saldo_pendiente)}</strong></div>}
+      {typeof record.reembolso_envio==='string'&&<div><small>Envío reembolsado</small><strong>{money(record.reembolso_envio)}</strong></div>}
+      {typeof record.total_reembolsado_posventa==='string'&&<div><small>Devuelto posventa</small><strong>{money(record.total_reembolsado_posventa)}</strong></div>}
+      </div>
+      {record.motivo&&typeof record.motivo==='string'?<div className="detail-note"><strong>Motivo</strong><p>{record.motivo}</p></div>:null}
+      <h3>Productos</h3>
+      {detalles.length?<div className="table-scroll"><table><thead><tr><th>Producto</th><th>Cantidad</th><th className="num">Subtotal</th></tr></thead><tbody>{detalles.map((d,i)=><tr key={i}><td><strong>{str(d.producto)}</strong><small className="table-sub">{str(d.sku)} · {str(d.talla)} {str(d.color)}</small></td><td>{str(d.cantidad)}</td><td className="num">{monetary(d.subtotal)}</td></tr>)}</tbody></table></div>:<Empty>No hay productos registrados.</Empty>}
+      {!!pagos.length&&<><h3>Pagos</h3><div className="table-scroll"><table><thead><tr><th>Método</th><th>Estado</th><th className="num">Importe</th></tr></thead><tbody>{pagos.map((p,i)=><tr key={i}><td>{str(p.metodo_pago)}<small className="table-sub">Pago #{str(p.id_pago??p.id_pago_apartado)}</small></td><td><Status value={str(p.estado_pago_venta??p.estado)}/></td><td className="num">{monetary(p.monto)}</td></tr>)}</tbody></table></div></>}
+      {!!reembolsos.length&&<><h3>Reembolsos</h3><div className="table-scroll"><table><thead><tr><th>Pago</th><th className="num">Importe</th></tr></thead><tbody>{reembolsos.map((r,i)=><tr key={i}><td>#{str(r.id_pago??r.id_pago_apartado)}</td><td className="num">{monetary(r.monto)}</td></tr>)}</tbody></table></div></>}
+      </>}
+      {pdfError&&<div className="inline-error" role="alert">{pdfError}</div>}
+    </div>
+    <div className="dialog-footer"><button className="btn secondary" onClick={onClose}>Cerrar</button>{record&&canPDF(kind,record)&&<button className="btn primary" onClick={download} disabled={pdfBusy}><Download size={17}/>{pdfBusy?'Descargando…':'Descargar PDF'}</button>}</div>
+  </dialog>
+}
+export function RecordsPage({kind}:{kind:RecordKind}){
+  const cfg=configs[kind]
+  const [text,setText]=useState(''),[search,setSearch]=useState(''),[estado,setEstado]=useState(''),[page,setPage]=useState(1),[refresh,setRefresh]=useState(0)
+  const [rows,setRows]=useState<RecordData[]>([]),[pagination,setPagination]=useState<Pagination>(pagInitial),[busy,setBusy]=useState(true),[error,setError]=useState('')
+  const [detail,setDetail]=useState<number|null>(null)
+  useEffect(()=>{
+    const c=new AbortController()
+    setBusy(true);setError('')
+    const params:RecordData={pagina:page,limite:10}
+    if(search)params.buscar=search
+    if(estado)params.estado=estado
+    api.get<Envelope<RecordData[]>&{paginacion:Pagination}>('/'+kind,{params,signal:c.signal}).then(r=>{
+      const result=unwrap(r.data)
+      if(!Array.isArray(result))throw new Error('La API no devolvió una lista.')
+      setRows(result);setPagination(r.data.paginacion??pagInitial)
+    }).catch(e=>{if(!isCancelled(e))setError(errorMessage(e))}).finally(()=>{if(!c.signal.aborted)setBusy(false)})
+    return()=>c.abort()
+  },[page,search,estado,refresh,kind])
+  const submit=(e:FormEvent)=>{e.preventDefault();setPage(1);setSearch(text.trim())}
+  return <>
+    <div className="page-title-row"><div><h1>{cfg.title}</h1><p className="muted">Consulta los registros y sus comprobantes.</p></div><button className="btn secondary" onClick={()=>setRefresh(r=>r+1)} disabled={busy}><RefreshCw size={16} className={busy?'spin':''}/>Actualizar</button></div>
+    <section className="panel records-panel">
+      <form className="record-filters" onSubmit={submit}><label className="record-search"><span>Buscar</span><div className="input-icon"><Search size={17}/><input placeholder="Folio o cliente" value={text} onChange={e=>setText(e.target.value)} maxLength={150}/></div></label><label>Estado<select value={estado} onChange={e=>{setEstado(e.target.value);setPage(1)}}><option value="">Todos los estados</option>{cfg.statuses.map(s=><option value={s} key={s}>{statusLabel(s)}</option>)}</select></label><button className="btn primary" disabled={busy}>Buscar</button></form>
+      {error?<ErrorBox message={error} onRetry={()=>setRefresh(r=>r+1)}/>:busy?<Loading/>:rows.length===0?<Empty>No hay registros que coincidan con los filtros.</Empty>:<div className="table-scroll"><table><thead><tr><th>Folio</th><th>Cliente</th><th>Fecha</th><th>Estado</th><th className="num">Total</th><th className="num">Detalle</th></tr></thead><tbody>{rows.map(r=><tr key={str(r[cfg.id])}><td><strong>#{str(r[cfg.id])}</strong><small className="table-sub" title={str(r[cfg.folio])}>{str(r[cfg.folio]).slice(0,20)}…</small></td><td>{str(r.cliente)}</td><td>{fmtDate(r[cfg.date])}</td><td><Status value={str(r.estado)}/></td><td className="num strong">{monetary(r[cfg.total])}</td><td className="num"><button className="btn secondary small" aria-label={'Ver '+cfg.single.toLowerCase()+' '+str(r[cfg.id])} onClick={()=>setDetail(Number(r[cfg.id]))}><Eye size={16}/>Ver</button></td></tr>)}</tbody></table></div>}
+      <div className="pager"><span><FileText size={15}/>{pagination.total} registros</span><div><button className="icon-btn" aria-label="Página anterior" disabled={busy||page<=1} onClick={()=>setPage(p=>p-1)}><ChevronLeft size={20}/></button><span>Página {page} de {Math.max(1,pagination.total_paginas)}</span><button className="icon-btn" aria-label="Página siguiente" disabled={busy||page>=pagination.total_paginas} onClick={()=>setPage(p=>p+1)}><ChevronRight size={20}/></button></div></div>
+    </section>
+    {detail!==null&&<DetailDialog kind={kind} id={detail} onClose={()=>setDetail(null)}/>}
+  </>
+}
