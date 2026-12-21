@@ -22,6 +22,7 @@ import imagenRoutes from './routes/imagen.routes.js';
 import almacenRoutes from './routes/almacen.routes.js';
 import inventarioRoutes from './routes/inventario.routes.js';
 import proveedorRoutes from './routes/proveedor.routes.js';
+import compraRoutes from './routes/compra.routes.js';
 
 import {
     notFound,
@@ -138,6 +139,7 @@ app.use('/api/v1/imagenes', imagenRoutes);
 app.use('/api/v1/almacenes', almacenRoutes);
 app.use('/api/v1/inventario', inventarioRoutes);
 app.use('/api/v1/proveedores', proveedorRoutes);
+app.use('/api/v1/compras', compraRoutes);
 
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
