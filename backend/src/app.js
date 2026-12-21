@@ -28,6 +28,7 @@ import perfilRoutes from './routes/perfil.routes.js';
 import ventaRoutes from './routes/venta.routes.js';
 import devolucionRoutes from './routes/devolucion.routes.js';
 import apartadoRoutes from './routes/apartado.routes.js';
+import pedidoRoutes from './routes/pedido.routes.js';
 
 import {
     notFound,
@@ -150,7 +151,7 @@ app.use('/api/v1/perfil', perfilRoutes);
 app.use('/api/v1/ventas', ventaRoutes);
 app.use('/api/v1/devoluciones', devolucionRoutes);
 app.use('/api/v1/apartados', apartadoRoutes);
-
+app.use('/api/v1/pedidos', pedidoRoutes);
 // Aqui agregaremos los modulos:
 // app.use('/api/v1/auth', authRoutes);
 // app.use('/api/v1/usuarios', usuariosRoutes);
