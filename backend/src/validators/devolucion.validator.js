@@ -21,10 +21,11 @@ export const listReturnsValidator=[
     query('estado').optional().isIn(['pendiente','aprobada','rechazada'])
 ];
 export const createReturnValidator=[
-    body().custom(v=>campos(v,['id_operacion','id_venta','motivo','detalles'])).withMessage('Campos de devolución no permitidos'),
+    body().custom(v=>campos(v,['id_operacion','id_venta','motivo','detalles','reembolsar_envio'])).withMessage('Campos de devolución no permitidos'),
     body('id_operacion').isString().bail().matches(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i).withMessage('UUID v4 requerido'),
     body('id_venta').custom(v=>entero(v)).withMessage('Venta inválida'),
     body('motivo').custom(v=>texto(v,5,1000)).withMessage('Motivo inválido'),
+    body('reembolsar_envio').optional().custom(bool).withMessage('Indica si se solicita reembolso de envío'),
     body('detalles').isArray({min:1,max:100}).withMessage('Entre 1 y 100 detalles'),
     body('detalles.*').custom(v=>campos(v,['id_detalle_venta','cantidad','motivo','reingresa_inventario'])).withMessage('Campos de detalle no permitidos; el importe se calcula en el backend'),
     body('detalles.*.id_detalle_venta').custom(v=>entero(v)).withMessage('Detalle original inválido'),
@@ -38,7 +39,7 @@ export const approveReturnValidator=[
     body('mercancia_recibida').custom(v=>v===true).withMessage('Confirma la recepción de mercancía'),
     body('reembolso_confirmado').custom(bool).withMessage('Confirmación de reembolso inválida'),
     body('observaciones').optional().custom(v=>texto(v,1,1000)).withMessage('Observaciones inválidas'),
-    body('reembolsos').isArray({min:0,max:10}).withMessage('Hasta 10 reembolsos'),
+    body('reembolsos').isArray({min:0,max:1000}).withMessage('Hasta 1000 reembolsos de pagos originales'),
     body('reembolsos.*').custom(v=>campos(v,['id_pago','monto','referencia'])).withMessage('Campos de reembolso no permitidos'),
     body('reembolsos.*.id_pago').custom(v=>entero(v)).withMessage('Pago original inválido'),
     body('reembolsos.*.monto').custom(importe).withMessage('Importe inválido'),

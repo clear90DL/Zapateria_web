@@ -18,8 +18,9 @@ const sum = valores => valores.reduce((a,b)=>a+b,0n);
 // empate: menor id_detalle_venta. El precio y subtotal son históricos.
 export const allocateDiscount = (venta,detalles) => {
     const bruto=centavos(venta.subtotal), descuento=centavos(venta.descuento), total=centavos(venta.total);
-    if(centavos(venta.costo_envio)!==0n || descuento>bruto || total!==bruto-descuento)
-        throw error('La venta no tiene importes compatibles con una devolución POS',409);
+    const envio=centavos(venta.costo_envio);
+    if(descuento>bruto || total!==bruto-descuento+envio)
+        throw error('La venta tiene importes inconsistentes',409);
     if(!detalles.length) throw error('Venta sin detalles',409);
     const lineas=detalles.map(d=>{
         const subtotal=centavos(d.subtotal);
@@ -28,11 +29,11 @@ export const allocateDiscount = (venta,detalles) => {
             throw error('Detalle original inconsistente',409);
         return {...d,id_detalle_venta:Number(d.id_detalle_venta),cantidad:Number(d.cantidad),subtotalCent:subtotal};
     });
-    if(sum(lineas.map(d=>d.subtotalCent))!==bruto || bruto<=0n || total<=0n)
+    if(sum(lineas.map(d=>d.subtotalCent))!==bruto || total<=0n)
         throw error('Los detalles no coinciden con la venta original',409);
     for(const l of lineas) {
-        l.descuentoCent=descuento*l.subtotalCent/bruto;
-        l.residuo=descuento*l.subtotalCent%bruto;
+        l.descuentoCent=bruto===0n?0n:descuento*l.subtotalCent/bruto;
+        l.residuo=bruto===0n?0n:descuento*l.subtotalCent%bruto;
     }
     let sobrante=descuento-sum(lineas.map(l=>l.descuentoCent));
     const orden=[...lineas].sort((a,b)=>a.residuo===b.residuo ? a.id_detalle_venta-b.id_detalle_venta : (a.residuo>b.residuo?-1:1));
@@ -55,29 +56,77 @@ export const refundChunk = (neto,vendidas,aprobadas,cantidad) => {
     return {importe, monto_unitario:moneda(base), ajuste_redondeo:moneda(ajuste)};
 };
 
-const assertPOS = venta => {
+const origen = venta => venta.id_pedido!==null?'pedido':venta.id_apartado!==null?'apartado':'pos';
+const assertSale = venta => {
     if(venta.estado!=='completada') throw error('Solo se pueden devolver ventas completadas',409);
-    if(venta.id_pedido!==null || venta.id_apartado!==null)
-        throw error('Esta versión solo admite devoluciones de ventas presenciales',409);
+    if(venta.id_pedido!==null && venta.id_apartado!==null)
+        throw error('La venta tiene dos orígenes incompatibles',409);
+    if(origen(venta)!=='pedido' && centavos(venta.costo_envio)!==0n)
+        throw error('Cargo de envío incompatible con el origen de la venta',409);
+};
+const sameMoney=(a,b)=>centavos(a)===centavos(b);
+
+// El origen es histórico: nunca se reabren pedidos, apartados ni reservas consumidas.
+const verifyOrigin=async (db,venta,pagos)=>{
+    const tipo=origen(venta);
+    if(tipo!=='pos'){
+        const original=await repo.lockOrigin(db,venta);
+        if(!original || original.estado!==(tipo==='pedido'?'entregado':'convertido_venta') ||
+            Number(original.id_cliente)!==Number(venta.id_cliente) ||
+            Number(original.id_almacen)!==Number(venta.id_almacen) ||
+            !sameMoney(original.subtotal,venta.subtotal) ||
+            !sameMoney(original.descuento,venta.descuento) ||
+            !sameMoney(original.total,venta.total) ||
+            (tipo==='pedido'&&!sameMoney(original.costo_envio,venta.costo_envio)))
+            throw error('El origen de la venta no coincide o no está finalizado',409);
+    }
+    for(const p of pagos){
+        const pedidoValido=p.pedido_origen!==null &&
+            Number(p.pedido_origen)===Number(venta.id_pedido) &&
+            Number(p.metodo_pedido)===Number(p.id_metodo_pago) &&
+            p.fecha_resolucion_pedido!==null && p.reembolso_preventa===null;
+        const apartadoValido=p.apartado_origen!==null &&
+            Number(p.apartado_origen)===Number(venta.id_apartado) &&
+            p.estado_abono==='confirmado' &&
+            Number(p.metodo_abono)===Number(p.id_metodo_pago) &&
+            sameMoney(p.monto_abono,p.monto) && p.reembolso_abono===null;
+        if((tipo==='pedido'&&(!pedidoValido||p.id_pago_apartado!==null)) ||
+            (tipo==='apartado'&&(!apartadoValido||p.pedido_origen!==null)) ||
+            (tipo==='pos'&&(p.pedido_origen!==null||p.id_pago_apartado!==null)))
+            throw error('Trazabilidad de pago incompatible con el origen: '+p.id_pago,409);
+    }
+};
+
+const shippingRefund=(ctx,detalles,solicitado)=>{
+    if(!solicitado)return 0n;
+    const envio=centavos(ctx.venta.costo_envio);
+    if(origen(ctx.venta)!=='pedido'||envio===0n||ctx.envioAprobado!==0n)
+        throw error('El envío no tiene saldo reembolsable',409);
+    const cantidades=new Map(detalles.map(d=>[Number(d.id_detalle_venta),Number(d.cantidad)]));
+    if([...ctx.mapa.values()].some(l=>l.usadas+(cantidades.get(l.id_detalle_venta)||0)!==l.cantidad))
+        throw error('El envío solo puede reembolsarse al completar la devolución de toda la mercancía',409);
+    return envio;
 };
 
 // Todas las devoluciones de una venta se serializan bajo los mismos bloqueos.
 const loadContext = async (db,idVenta) => {
     const venta=await repo.lockSale(db,idVenta);
-    assertPOS(venta);
+    assertSale(venta);
     const lineas=allocateDiscount(venta,await repo.lockSaleDetails(db,idVenta));
     const historial=await repo.lockReturns(db,idVenta);
     const fondos=await repo.lockPayments(db,idVenta);
+    await verifyOrigin(db,venta,fondos.pagos);
     const pendientes=historial.cabeceras.filter(d=>d.estado==='pendiente');
     if(pendientes.length>1) throw error('Hay más de una solicitud pendiente para esta venta; revisa el historial',409);
 
     const aprobadas=historial.cabeceras.filter(d=>d.estado==='aprobada');
-    let totalAprobado=0n;
+    let totalAprobado=0n, envioAprobado=0n;
     const detallesAprobados=historial.detalles.filter(d=>d.estado==='aprobada');
     for(const d of aprobadas) {
         const monto=sum(detallesAprobados.filter(l=>l.id_devolucion===d.id_devolucion).map(l=>centavos(l.subtotal)));
-        if(monto!==centavos(d.total_devolucion)) throw error('Devolución histórica inconsistente',409);
-        totalAprobado+=monto;
+        const envio=centavos(d.reembolso_envio);
+        if(monto+envio!==centavos(d.total_devolucion)) throw error('Devolución histórica inconsistente',409);
+        envioAprobado+=envio; totalAprobado+=monto+envio;
     }
 
     const mapa=new Map();
@@ -95,6 +144,9 @@ const loadContext = async (db,idVenta) => {
         mapa.set(l.id_detalle_venta,{...l,usadas,reservadas,importePrevio});
     }
 
+    if(envioAprobado>centavos(venta.costo_envio)||
+       (envioAprobado!==0n&&(envioAprobado!==centavos(venta.costo_envio)||[...mapa.values()].some(l=>l.usadas!==l.cantidad))))
+        throw error('Historial de reembolso de envío inconsistente',409);
     const pagos=new Map();
     if(!fondos.pagos.length || sum(fondos.pagos.map(p=>centavos(p.monto)))!==centavos(venta.total))
         throw error('Los pagos originales no coinciden con la venta',409);
@@ -108,7 +160,7 @@ const loadContext = async (db,idVenta) => {
             throw error('El estado o saldo del pago '+p.id_pago+' no permite devolver',409);
         pagos.set(Number(p.id_pago),{...p,devuelto,saldo:importe-devuelto});
     }
-    return {venta,mapa,historial,pendientes,pagos,totalAprobado};
+    return {venta,mapa,historial,pendientes,pagos,totalAprobado,envioAprobado};
 };
 
 export const getReturns = filtros=>repo.findAll(filtros);
@@ -123,6 +175,11 @@ export const getEligible = id=>repo.transaction(async db=>{
     const ctx=await loadContext(db,id);
     return {
         id_venta:ctx.venta.id_venta,numero_ticket:ctx.venta.numero_ticket,total_venta:ctx.venta.total,
+        origen:origen(ctx.venta),id_pedido:ctx.venta.id_pedido,id_apartado:ctx.venta.id_apartado,
+        costo_envio:ctx.venta.costo_envio,envio_reembolsado:moneda(ctx.envioAprobado),
+        envio_saldo:moneda(centavos(ctx.venta.costo_envio)-ctx.envioAprobado),
+        total_mercancia_devuelto:moneda(ctx.totalAprobado-ctx.envioAprobado),
+        total_neto:moneda(centavos(ctx.venta.total)-ctx.totalAprobado),
         total_devuelto:moneda(ctx.totalAprobado),solicitud_pendiente:ctx.pendientes.length?ctx.pendientes[0].id_devolucion:null,
         detalles:[...ctx.mapa.values()].map(l=>({
             id_detalle_venta:l.id_detalle_venta,id_variante:l.id_variante,producto:l.producto,sku:l.sku,
@@ -157,12 +214,16 @@ export const createReturn = async (datos,usuario)=>{
                 const calc=refundChunk(l.neto,l.cantidad,l.usadas,cantidad);
                 detalles.push({...calc,id_detalle_venta:id,cantidad,reingresa_inventario:d.reingresa_inventario,motivo:d.motivo?.trim()||null});
             }
-            const total=sum(detalles.map(d=>d.importe));
+            if(datos.reembolsar_envio===true&&usuario.rol!=='Administrador')
+                throw error('Solo el administrador puede solicitar el reembolso del envío',403);
+            const envio=shippingRefund(ctx,detalles,datos.reembolsar_envio===true);
+            const total=sum(detalles.map(d=>d.importe))+envio;
             const idDev=await repo.insertReturn(db,{
                 id_venta:ctx.venta.id_venta,id_usuario:usuario.id_usuario,numero_devolucion:numero,
-                motivo:datos.motivo.trim(),total_devolucion:moneda(total)
+                motivo:datos.motivo.trim(),total_devolucion:moneda(total),reembolso_envio:moneda(envio)
             });
             for(const d of detalles) await repo.insertDetail(db,idDev,ctx.venta.id_venta,d);
+            await repo.originEvent(db,ctx.venta,usuario.id_usuario,'devolucion_registrada',idDev,moneda(total));
             const resultado=await repo.findById(idDev,db);
             if(!resultado) throw error('No se pudo consultar la devolución',500);
             return resultado;
@@ -200,7 +261,10 @@ export const approveReturn = (idDev,datos,usuario)=>repo.transaction(async db=>{
         if(Number(d.reingresa_inventario)===1)
             inventario.set(Number(l.id_variante),(inventario.get(Number(l.id_variante))||0)+cantidad);
     }
-    if(total!==montoTotal) throw error('El total de devolución no coincide con sus detalles',409);
+    const envio=centavos(dev.reembolso_envio);
+    if(envio!==shippingRefund(ctx,detalles,envio>0n)) throw error('Reembolso de envío inconsistente',409);
+    total+=envio;
+    if(total!==montoTotal) throw error('El total de devolución no coincide con sus detalles y envío',409);
     if(total>0n && datos.reembolso_confirmado!==true)
         throw error('Confirma que los reembolsos se realizaron fuera del sistema',400);
 
@@ -228,6 +292,7 @@ export const approveReturn = (idDev,datos,usuario)=>repo.transaction(async db=>{
             idVenta,idDev,idUsuario:usuario.id_usuario,numero:dev.numero_devolucion});
     }
     await repo.resolveReturn(db,idDev,'aprobada',usuario.id_usuario,datos.observaciones?.trim()||'Mercancía recibida y reembolso verificado');
+    await repo.originEvent(db,ctx.venta,usuario.id_usuario,'devolucion_aprobada',idDev,moneda(total));
     const resultado=await repo.findById(idDev,db);
     if(!resultado) throw error('No se pudo consultar la devolución resuelta',500);
     return resultado;
@@ -236,11 +301,12 @@ export const approveReturn = (idDev,datos,usuario)=>repo.transaction(async db=>{
 export const rejectReturn = (idDev,datos,usuario)=>repo.transaction(async db=>{
     checkApprover(usuario);
     const idVenta=await repo.findSaleId(db,idDev);
-    await repo.lockSale(db,idVenta);
+    const venta=await repo.lockSale(db,idVenta);
     const historial=await repo.lockReturns(db,idVenta);
     const dev=historial.cabeceras.find(d=>Number(d.id_devolucion)===idDev);
     if(!dev||dev.estado!=='pendiente') throw error('Solo se pueden rechazar devoluciones pendientes',409);
     await repo.resolveReturn(db,idDev,'rechazada',usuario.id_usuario,datos.motivo.trim());
+    await repo.originEvent(db,venta,usuario.id_usuario,'devolucion_rechazada',idDev,dev.total_devolucion);
     const resultado=await repo.findById(idDev,db);
     if(!resultado) throw error('No se pudo consultar la devolución resuelta',500);
     return resultado;

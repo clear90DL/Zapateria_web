@@ -81,11 +81,14 @@ const base=`SELECT a.*, CONCAT_WS(' ',c.nombre,c.apellido) cliente, al.nombre al
     CONCAT_WS(' ',u.nombre,u.apellido) usuario, v.id_venta,v.numero_ticket,
     a.fecha_vencimiento<=CURRENT_TIMESTAMP AS plazo_agotado,
     COALESCE(p.abonado,0.00) total_abonado,COALESCE(p.reembolsado,0.00) total_reembolsado,
+    COALESCE(dv.total,0.00) total_reembolsado_posventa,
+    CASE WHEN v.id_venta IS NOT NULL THEN v.total-COALESCE(dv.total,0.00) ELSE NULL END total_neto_venta,
     CASE WHEN a.estado IN ('activo','liquidado') THEN a.total-COALESCE(p.abonado,0.00) ELSE 0.00 END saldo_pendiente,
     CASE WHEN a.estado IN ('cancelado','vencido') THEN COALESCE(p.abonado,0.00) ELSE 0.00 END reembolso_pendiente
     FROM apartados a JOIN clientes c ON c.id_cliente=a.id_cliente
     JOIN almacenes al ON al.id_almacen=a.id_almacen JOIN usuarios u ON u.id_usuario=a.id_usuario
     LEFT JOIN ventas v ON v.id_apartado=a.id_apartado
+    LEFT JOIN (SELECT id_venta,SUM(total_devolucion) total FROM devoluciones WHERE estado='aprobada' GROUP BY id_venta) dv ON dv.id_venta=v.id_venta
     LEFT JOIN (SELECT id_apartado,SUM(CASE WHEN estado='confirmado' THEN monto ELSE 0 END) abonado,
       SUM(CASE WHEN estado='reembolsado' THEN monto ELSE 0 END) reembolsado FROM pagos_apartados GROUP BY id_apartado) p
       ON p.id_apartado=a.id_apartado`;
@@ -100,13 +103,15 @@ export async function detail(id){
             JOIN colores c ON c.id_color=pv.id_color LEFT JOIN reservas_inventario r
             ON r.id_apartado=d.id_apartado AND r.id_variante=d.id_variante
             WHERE d.id_apartado=? ORDER BY d.id_variante`,[id]);
-        const pagos=await rows(db,`SELECT p.*,m.nombre metodo_pago,v.id_pago FROM pagos_apartados p
+        const pagos=await rows(db,`SELECT p.*,m.nombre metodo_pago,v.id_pago,v.estado estado_pago_venta,COALESCE(rr.total,0.00) monto_reembolsado_posventa FROM pagos_apartados p
             JOIN metodos_pago m ON m.id_metodo_pago=p.id_metodo_pago
             LEFT JOIN pagos v ON v.id_pago_apartado=p.id_pago_apartado
+            LEFT JOIN (SELECT r.id_pago,SUM(r.monto) total FROM reembolsos_devolucion r JOIN devoluciones d ON d.id_devolucion=r.id_devolucion WHERE d.estado='aprobada' GROUP BY r.id_pago) rr ON rr.id_pago=v.id_pago
             WHERE p.id_apartado=? ORDER BY p.id_pago_apartado`,[id]);
         const reembolsos=await rows(db,'SELECT * FROM reembolsos_apartado WHERE id_apartado=? ORDER BY id_reembolso',[id]);
         const eventos=await rows(db,'SELECT * FROM eventos_apartado WHERE id_apartado=? ORDER BY id_evento',[id]);
-        return {...a,detalles,pagos,reembolsos,eventos};
+        const devoluciones=a.id_venta===null?[]:await rows(db,'SELECT id_devolucion,numero_devolucion,estado,total_devolucion,reembolso_envio FROM devoluciones WHERE id_venta=? ORDER BY id_devolucion',[a.id_venta]);
+        return {...a,detalles,pagos,reembolsos,eventos,devoluciones};
     });
 }
 export async function list({pagina=1,limite=10,estado,buscar}){

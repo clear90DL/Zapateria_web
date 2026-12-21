@@ -11,7 +11,7 @@ const mutate=(fn,message,modo='normal')=>wrap(async(req,res)=>{
 export const listar=wrap(async(req,res)=>res.json({success:true,...await s.list(req.query,req.usuario)}));
 export const resumen=wrap(async(req,res)=>ok(res,await s.summary()));
 export const consultar=wrap(async(req,res)=>ok(res,await s.detail(id(req),req.usuario)));
-export const historialPagos=wrap(async(req,res)=>{const d=await s.detail(id(req),req.usuario);ok(res,{pagos:d.pagos,reembolsos:d.reembolsos});});
+export const historialPagos=wrap(async(req,res)=>{const d=await s.detail(id(req),req.usuario);ok(res,{pagos:d.pagos,reembolsos:d.reembolsos,devoluciones:d.devoluciones,total_reembolsado_posventa:d.total_reembolsado_posventa});});
 export const obtenerPoliticas=wrap(async(req,res)=>ok(res,await s.policies()));
 export const actualizarPoliticas=wrap(async(req,res)=>ok(res,await s.setPolicies(req.body)));
 export const crear=mutate(s.create,'Pedido registrado correctamente','crear');
@@ -52,7 +52,7 @@ export const comprobante=wrap(async(req,res)=>{
             .text('Saldo: $'+p.saldo_pendiente).text('Reembolsado: $'+p.total_reembolsado)
             .text('Reembolso pendiente: $'+p.reembolso_pendiente).moveDown();
         for(const x of p.pagos)doc.text(x.metodo_pago+' | $'+x.monto+' | '+x.estado+' | '+fecha(x.fecha_pago));
-        if(p.numero_ticket)doc.moveDown().text('Venta: '+p.numero_ticket);
+        if(p.numero_ticket)doc.moveDown().text('Venta: '+p.numero_ticket).text('Devuelto posventa: $'+p.total_reembolsado_posventa).text('Venta neta: $'+p.total_neto_venta);
         doc.moveDown().fontSize(8).text('Comprobante interno; no es factura fiscal.',{align:'center'});doc.end();
         const buffer=await terminado;
         res.setHeader('Content-Type','application/pdf');res.setHeader('Cache-Control','private, no-store');

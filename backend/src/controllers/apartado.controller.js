@@ -6,7 +6,7 @@ const id=req=>Number(req.params.id);
 export const listar=wrap(async(req,res)=>res.json({success:true,...await s.list(req.query)}));
 export const resumen=wrap(async(req,res)=>ok(res,await s.summary()));
 export const consultar=wrap(async(req,res)=>ok(res,await s.detail(id(req))));
-export const historial=wrap(async(req,res)=>{const d=await s.detail(id(req));ok(res,{pagos:d.pagos,reembolsos:d.reembolsos});});
+export const historial=wrap(async(req,res)=>{const d=await s.detail(id(req));ok(res,{pagos:d.pagos,reembolsos:d.reembolsos,devoluciones:d.devoluciones,total_reembolsado_posventa:d.total_reembolsado_posventa});});
 export const obtenerPoliticas=wrap(async(req,res)=>ok(res,await s.policies()));
 export const actualizarPoliticas=wrap(async(req,res)=>ok(res,await s.setPolicies(req.body)));
 const mutate=(fn,message,create=false)=>wrap(async(req,res)=>{
@@ -43,7 +43,7 @@ export const comprobante=wrap(async(req,res)=>{
             .text('Saldo por pagar: $'+d.saldo_pendiente)
             .text('Reembolsado: $'+d.total_reembolsado).text('Reembolso pendiente: $'+d.reembolso_pendiente).moveDown();
         for(const p of d.pagos) doc.text(p.metodo_pago+' | $'+p.monto+' | '+p.estado+' | '+fecha(p.fecha_pago));
-        if(d.numero_ticket)doc.moveDown().text('Venta: '+d.numero_ticket);
+        if(d.numero_ticket)doc.moveDown().text('Venta: '+d.numero_ticket).text('Devuelto posventa: $'+d.total_reembolsado_posventa).text('Venta neta: $'+d.total_neto_venta);
         doc.moveDown().fontSize(8).text('Comprobante interno; no es factura fiscal.',{align:'center'});
         doc.end();
         const buffer=await terminado;

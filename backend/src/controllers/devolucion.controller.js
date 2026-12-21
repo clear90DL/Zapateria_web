@@ -42,7 +42,7 @@ const comprobante=async d=>{
         doc.font('Helvetica-Bold').fontSize(14).text("CHINO'S SHOES",{align:'center'});
         doc.font('Helvetica').fontSize(9).text('Comprobante de devolución',{align:'center'}).moveDown();
         doc.text('Estado: '+d.estado.toUpperCase()).text('Folio: '+d.numero_devolucion)
-            .text('Venta: '+d.numero_ticket).text('Fecha: '+fecha(d.fecha_devolucion))
+            .text('Venta: '+d.numero_ticket).text('Origen: '+d.origen).text('Fecha: '+fecha(d.fecha_devolucion))
             .text('Cliente: '+d.cliente).text('Autorizó: '+(d.usuario_resolucion||'')).text('Motivo: '+d.motivo).moveDown();
         for(const l of d.detalles){
             doc.font('Helvetica-Bold').text(l.producto+' / '+l.sku)
@@ -50,6 +50,7 @@ const comprobante=async d=>{
                 .text('Cantidad: '+l.cantidad+' | Importe: $'+l.subtotal)
                 .text(Number(l.reingresa_inventario)?'Reingresó al inventario':'Sin reingreso al inventario').moveDown(0.5);
         }
+        if(Number(d.reembolso_envio)>0)doc.text('Envío reembolsado: $'+d.reembolso_envio);
         doc.font('Helvetica-Bold').fontSize(12).text('Total reembolsado: $'+d.total_devolucion+' MXN',{align:'right'}).moveDown();
         doc.font('Helvetica').fontSize(9);
         for(const p of d.reembolsos) doc.text(p.metodo_pago+': $'+p.monto);

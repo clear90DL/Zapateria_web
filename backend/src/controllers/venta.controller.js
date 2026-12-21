@@ -116,7 +116,9 @@ const construirTicket = async venta => {
         for (const pago of venta.pagos) {
             doc.text(pago.metodo_pago + ': ' + dinero(pago.monto));
             doc.text('Estado: ' + pago.estado);
+            if(Number(pago.monto_reembolsado_posventa)>0)doc.text('Devuelto: '+dinero(pago.monto_reembolsado_posventa));
         }
+        if(Number(venta.total_reembolsado_posventa)>0)doc.moveDown().text('Devoluciones: '+dinero(venta.total_reembolsado_posventa)).text('Total neto: '+dinero(venta.total_neto));
         doc.moveDown();
         if (venta.estado === 'cancelada') {
             doc.font('Helvetica-Bold').text('VENTA CANCELADA', { align: 'center' });

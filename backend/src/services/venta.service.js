@@ -172,7 +172,7 @@ export const cancelSale = async (idVenta, datos, usuario) => repository.transact
     if (!venta) throw error('Venta no encontrada', 404);
     if (venta.estado !== 'completada') throw error('Solo se pueden cancelar ventas completadas', 409);
     if (venta.id_pedido !== null || venta.id_apartado !== null) {
-        throw error('Los pedidos y apartados se cancelan desde sus respectivos módulos', 409);
+        throw error('La venta entregada de un pedido o apartado debe tramitarse mediante /devoluciones; no se reabre ni cancela el origen', 409);
     }
     if (await repository.hasReturns(db, idVenta)) throw error('La venta tiene devoluciones pendientes o aprobadas', 409);
 

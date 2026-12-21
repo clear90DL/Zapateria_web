@@ -40,11 +40,15 @@ const selectVenta = `
            ve.id_usuario, CONCAT_WS(' ', u.nombre, u.apellido) AS usuario,
            ve.id_almacen, a.nombre AS almacen, ve.id_pedido, ve.id_apartado,
            ve.fecha_venta, ve.subtotal, ve.descuento, ve.costo_envio,
-           ve.total, ve.estado, ve.observaciones
+           ve.total, ve.estado, ve.observaciones,
+           CASE WHEN ve.id_pedido IS NOT NULL THEN 'pedido' WHEN ve.id_apartado IS NOT NULL THEN 'apartado' ELSE 'pos' END origen,
+           COALESCE(dv.total,0.00) total_reembolsado_posventa,
+           CASE WHEN ve.estado='completada' THEN ve.total-COALESCE(dv.total,0.00) ELSE 0.00 END total_neto
     FROM ventas ve
     LEFT JOIN clientes cl ON cl.id_cliente = ve.id_cliente
     INNER JOIN usuarios u ON u.id_usuario = ve.id_usuario
     INNER JOIN almacenes a ON a.id_almacen = ve.id_almacen
+    LEFT JOIN (SELECT id_venta,SUM(total_devolucion) total FROM devoluciones WHERE estado='aprobada' GROUP BY id_venta) dv ON dv.id_venta=ve.id_venta
 `;
 
 export const findAll = async ({ buscar, estado, id_almacen, desde, hasta, pagina, limite }) => {
@@ -107,14 +111,18 @@ export const findById = async (id, db = pool) => {
 
     const [pagos] = await db.execute(`
         SELECT pa.id_pago, pa.id_metodo_pago, m.nombre AS metodo_pago,
-               pa.referencia, pa.monto, pa.fecha_pago, pa.estado
+               pa.referencia, pa.monto, pa.fecha_pago, pa.estado,
+               COALESCE(rr.total,0.00) monto_reembolsado_posventa,
+               CASE WHEN pa.estado='confirmado' THEN pa.monto-COALESCE(rr.total,0.00) ELSE 0.00 END saldo_reembolsable
         FROM pagos pa
         INNER JOIN metodos_pago m ON m.id_metodo_pago = pa.id_metodo_pago
+        LEFT JOIN (SELECT r.id_pago,SUM(r.monto) total FROM reembolsos_devolucion r JOIN devoluciones d ON d.id_devolucion=r.id_devolucion WHERE d.estado='aprobada' GROUP BY r.id_pago) rr ON rr.id_pago=pa.id_pago
         WHERE pa.id_venta = ?
         ORDER BY pa.id_pago
     `, [id]);
 
-    return { ...rows[0], detalles, pagos };
+    const [devoluciones] = await db.execute('SELECT id_devolucion,numero_devolucion,estado,total_devolucion,reembolso_envio FROM devoluciones WHERE id_venta=? ORDER BY id_devolucion',[id]);
+    return { ...rows[0], detalles, pagos, devoluciones };
 };
 
 export const getSummary = async () => {
@@ -124,8 +132,10 @@ export const getSummary = async () => {
             COALESCE(SUM(estado = 'completada'), 0) AS completadas,
             COALESCE(SUM(estado = 'cancelada'), 0) AS canceladas,
             COALESCE(SUM(CASE WHEN estado = 'completada' THEN total ELSE 0 END), 0) AS total_vendido,
-            COALESCE(SUM(CASE WHEN estado = 'cancelada' THEN total ELSE 0 END), 0) AS total_cancelado
-        FROM ventas
+            COALESCE(SUM(CASE WHEN estado = 'cancelada' THEN total ELSE 0 END), 0) AS total_cancelado,
+            COALESCE(SUM(CASE WHEN estado='completada' THEN COALESCE(dv.reembolsado,0) ELSE 0 END),0) total_reembolsado_posventa,
+            COALESCE(SUM(CASE WHEN estado='completada' THEN total-COALESCE(dv.reembolsado,0) ELSE 0 END),0) total_vendido_neto
+        FROM ventas ve LEFT JOIN (SELECT id_venta,SUM(total_devolucion) reembolsado FROM devoluciones WHERE estado='aprobada' GROUP BY id_venta) dv ON dv.id_venta=ve.id_venta
     `);
     const r = rows[0];
     return { ...r, total_ventas: Number(r.total_ventas), pendientes: Number(r.pendientes),

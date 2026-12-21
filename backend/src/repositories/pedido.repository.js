@@ -99,14 +99,17 @@ const base=`SELECT p.*,CONCAT_WS(' ',c.nombre,c.apellido) cliente,a.nombre almac
     p.fecha_vencimiento<=CURRENT_TIMESTAMP plazo_agotado,
     COALESCE(g.confirmado,0.00) total_pagado,COALESCE(g.pendiente,0.00) pago_en_revision,
     COALESCE(g.reembolsado,0.00) total_reembolsado,
+    COALESCE(dv.total,0.00) total_reembolsado_posventa,
+    CASE WHEN v.id_venta IS NOT NULL THEN v.total-COALESCE(dv.total,0.00) ELSE NULL END total_neto_venta,
     CASE WHEN p.estado IN ('pendiente','confirmado','preparando','enviado') THEN p.total-COALESCE(g.confirmado,0.00) ELSE 0.00 END saldo_pendiente,
     CASE WHEN p.estado='cancelado' THEN COALESCE(g.confirmado,0.00) ELSE 0.00 END reembolso_pendiente
     FROM pedidos p JOIN clientes c ON c.id_cliente=p.id_cliente JOIN almacenes a ON a.id_almacen=p.id_almacen
     LEFT JOIN ventas v ON v.id_pedido=p.id_pedido
+    LEFT JOIN (SELECT id_venta,SUM(total_devolucion) total FROM devoluciones WHERE estado='aprobada' GROUP BY id_venta) dv ON dv.id_venta=v.id_venta
     LEFT JOIN (SELECT pc.id_pedido,
-        SUM(CASE WHEN pa.estado='confirmado' THEN pa.monto ELSE 0 END) confirmado,
+        SUM(CASE WHEN pa.estado='confirmado' OR (pa.id_venta IS NOT NULL AND pa.estado='reembolsado') THEN pa.monto ELSE 0 END) confirmado,
         SUM(CASE WHEN pa.estado='pendiente' THEN pa.monto ELSE 0 END) pendiente,
-        SUM(CASE WHEN pa.estado='reembolsado' THEN pa.monto ELSE 0 END) reembolsado
+        SUM(CASE WHEN pa.estado='reembolsado' AND pa.id_venta IS NULL THEN pa.monto ELSE 0 END) reembolsado
         FROM pagos_pedido_control pc JOIN pagos pa ON pa.id_pago=pc.id_pago GROUP BY pc.id_pedido) g ON g.id_pedido=p.id_pedido`;
 export async function detail(id,u){
     return transaction(async db=>{
@@ -120,13 +123,15 @@ export async function detail(id,u){
             LEFT JOIN reservas_inventario ri ON ri.id_pedido=d.id_pedido AND ri.id_variante=d.id_variante
             WHERE d.id_pedido=? ORDER BY d.id_variante`,[id]);
         const pagos=await rows(db,`SELECT pa.id_pago,pa.id_venta,pa.id_metodo_pago,pa.referencia,pa.monto,pa.estado,pa.fecha_pago,
-            m.nombre metodo_pago,pc.fecha_resolucion`+(scope===null?',pc.id_usuario_registro,pc.id_usuario_resolucion,pc.motivo_resolucion':'')+
+            m.nombre metodo_pago,pc.fecha_resolucion,COALESCE(rr.total,0.00) monto_reembolsado_posventa`+(scope===null?',pc.id_usuario_registro,pc.id_usuario_resolucion,pc.motivo_resolucion':'')+
             ` FROM pagos_pedido_control pc JOIN pagos pa ON pa.id_pago=pc.id_pago JOIN metodos_pago m ON m.id_metodo_pago=pa.id_metodo_pago
+            LEFT JOIN (SELECT r.id_pago,SUM(r.monto) total FROM reembolsos_devolucion r JOIN devoluciones d ON d.id_devolucion=r.id_devolucion WHERE d.estado='aprobada' GROUP BY r.id_pago) rr ON rr.id_pago=pa.id_pago
             WHERE pc.id_pedido=? ORDER BY pa.id_pago`,[id]);
         const reembolsos=await rows(db,'SELECT id_reembolso,id_pago,monto,referencia,fecha_reembolso FROM reembolsos_pedido WHERE id_pedido=? ORDER BY id_reembolso',[id]);
         const eventos=await rows(db,scope===null?'SELECT * FROM eventos_pedido WHERE id_pedido=? ORDER BY id_evento':
             'SELECT accion,fecha FROM eventos_pedido WHERE id_pedido=? ORDER BY id_evento',[id]);
-        return {...p,detalles,pagos,reembolsos,eventos};
+        const devoluciones=p.id_venta===null?[]:await rows(db,'SELECT id_devolucion,numero_devolucion,estado,total_devolucion,reembolso_envio FROM devoluciones WHERE id_venta=? ORDER BY id_devolucion',[p.id_venta]);
+        return {...p,detalles,pagos,reembolsos,eventos,devoluciones};
     });
 }
 export async function list(q,u){

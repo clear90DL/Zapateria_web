@@ -6,9 +6,11 @@ export { transaction, crearError };
 const selectDev = `
     SELECT d.id_devolucion, d.id_venta, d.numero_devolucion,
            v.numero_ticket, v.id_almacen, a.nombre AS almacen, v.id_cliente,
+           v.id_pedido, v.id_apartado, v.costo_envio,
+           CASE WHEN v.id_pedido IS NOT NULL THEN 'pedido' WHEN v.id_apartado IS NOT NULL THEN 'apartado' ELSE 'pos' END AS origen,
            COALESCE(NULLIF(TRIM(CONCAT_WS(' ', c.nombre,c.apellido)), ''), 'Público general') AS cliente,
            d.id_usuario, CONCAT_WS(' ', u.nombre,u.apellido) AS usuario,
-           d.fecha_devolucion, d.motivo, d.total_devolucion, d.estado,
+           d.fecha_devolucion, d.motivo, d.total_devolucion, d.reembolso_envio, d.estado,
            d.id_usuario_resolucion, d.fecha_resolucion, d.motivo_resolucion,
            CASE WHEN ur.id_usuario IS NULL THEN NULL ELSE CONCAT_WS(' ', ur.nombre,ur.apellido) END AS usuario_resolucion
     FROM devoluciones d
@@ -129,8 +131,16 @@ export const lockReturns = async (db,idVenta) => {
 
 export const lockPayments = async (db,idVenta) => {
     const [pagos] = await db.execute(`
-        SELECT pa.id_pago,pa.id_metodo_pago,pa.monto,pa.estado,m.nombre AS metodo_pago
+        SELECT pa.id_pago,pa.id_metodo_pago,pa.monto,pa.estado,m.nombre AS metodo_pago,
+               pa.id_pago_apartado,pc.id_pedido AS pedido_origen,pc.id_metodo_pago AS metodo_pedido,
+               pc.fecha_resolucion AS fecha_resolucion_pedido,rp.id_reembolso AS reembolso_preventa,
+               ap.id_apartado AS apartado_origen,ap.estado AS estado_abono,ap.monto AS monto_abono,
+               ap.id_metodo_pago AS metodo_abono,ra.id_reembolso AS reembolso_abono
         FROM pagos pa JOIN metodos_pago m ON m.id_metodo_pago=pa.id_metodo_pago
+        LEFT JOIN pagos_pedido_control pc ON pc.id_pago=pa.id_pago
+        LEFT JOIN reembolsos_pedido rp ON rp.id_pago=pa.id_pago
+        LEFT JOIN pagos_apartados ap ON ap.id_pago_apartado=pa.id_pago_apartado
+        LEFT JOIN reembolsos_apartado ra ON ra.id_pago_apartado=pa.id_pago_apartado
         WHERE pa.id_venta=? ORDER BY pa.id_pago FOR UPDATE
     `,[idVenta]);
     const [reembolsos] = await db.execute(`
@@ -143,9 +153,9 @@ export const lockPayments = async (db,idVenta) => {
 
 export const insertReturn = async (db,d) => {
     const [r] = await db.execute(`
-        INSERT INTO devoluciones (id_venta,id_usuario,numero_devolucion,motivo,total_devolucion,estado)
-        VALUES (?,?,?,?,?,'pendiente')
-    `,[d.id_venta,d.id_usuario,d.numero_devolucion,d.motivo,d.total_devolucion]);
+        INSERT INTO devoluciones (id_venta,id_usuario,numero_devolucion,motivo,total_devolucion,reembolso_envio,estado)
+        VALUES (?,?,?,?,?,?,'pendiente')
+    `,[d.id_venta,d.id_usuario,d.numero_devolucion,d.motivo,d.total_devolucion,d.reembolso_envio]);
     return r.insertId;
 };
 
@@ -196,4 +206,22 @@ export const resolveReturn = async (db,idDev,estado,idUsuario,motivo) => {
         WHERE id_devolucion=? AND estado='pendiente'
     `,[estado,idUsuario,motivo,idDev]);
     if(r.affectedRows!==1) throw crearError('Solo se pueden resolver devoluciones pendientes',409);
+};
+
+export const lockOrigin=async (db,venta)=>{
+    const [rows]=await db.execute(venta.id_pedido!==null
+        ?'SELECT * FROM pedidos WHERE id_pedido=? FOR UPDATE'
+        :'SELECT * FROM apartados WHERE id_apartado=? FOR UPDATE',
+        [venta.id_pedido??venta.id_apartado]);
+    return rows[0]??null;
+};
+
+// El evento solo enlaza el registro canónico de devolución; no representa otro reembolso.
+export const originEvent=async (db,venta,idUsuario,accion,idDev,monto)=>{
+    if(venta.id_pedido===null&&venta.id_apartado===null)return;
+    const esPedido=venta.id_pedido!==null;
+    await db.execute(esPedido
+        ?'INSERT INTO eventos_pedido (id_pedido,id_usuario,accion,motivo,datos) VALUES (?,?,?,NULL,?)'
+        :'INSERT INTO eventos_apartado (id_apartado,id_usuario,accion,motivo,datos) VALUES (?,?,?,NULL,?)',
+        [venta.id_pedido??venta.id_apartado,idUsuario,accion,JSON.stringify({id_venta:venta.id_venta,id_devolucion:idDev,monto})]);
 };
