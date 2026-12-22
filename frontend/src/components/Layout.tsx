@@ -1,14 +1,16 @@
 import {useState} from 'react'
 import {NavLink,Outlet,useLocation} from 'react-router-dom'
-import {LayoutDashboard,ShoppingCart,PackageCheck,ClipboardList,Undo2,LogOut,Menu,X,ChevronLeft,ChevronRight,UserCircle2,Package,Tags,Tag,Palette,Ruler,Warehouse,Boxes,Truck,ShoppingBag} from 'lucide-react'
+import {LayoutDashboard,ShoppingCart,PackageCheck,ClipboardList,Undo2,LogOut,Menu,X,ChevronLeft,ChevronRight,UserCircle2,Package,Tags,Tag,Palette,Ruler,Warehouse,Boxes,Truck,ShoppingBag,ScanBarcode,Users} from 'lucide-react'
 import {Brand} from './common'
 import {useAuth} from '../auth/AuthProvider'
 export const links=[
   {to:'/admin/dashboard',label:'Dashboard',icon:LayoutDashboard,permission:'dashboard.ver'},
+  {to:'/admin/pos',label:'Punto de venta',icon:ScanBarcode,permission:'ventas.crear'},
   {to:'/admin/ventas',label:'Ventas',icon:ShoppingCart,permission:'ventas.ver'},
   {to:'/admin/pedidos',label:'Pedidos',icon:ClipboardList,permission:'pedidos.gestionar'},
   {to:'/admin/apartados',label:'Apartados',icon:PackageCheck,permission:'apartados.gestionar'},
   {to:'/admin/devoluciones',label:'Devoluciones',icon:Undo2,permission:'devoluciones.gestionar'},
+  {to:'/admin/clientes',label:'Clientes',icon:Users,permission:'clientes.ver'},
   {to:'/admin/productos',label:'Productos',icon:Package,permission:'productos.ver'},
   {to:'/admin/categorias',label:'Categorías',icon:Tags,permission:'categorias.gestionar'},
   {to:'/admin/marcas',label:'Marcas',icon:Tag,permission:'marcas.gestionar'},
@@ -24,7 +26,7 @@ export function AdminLayout(){
   const [open,setOpen]=useState(false),[collapsed,setCollapsed]=useState(false)
   const current=links.find(x=>location.pathname===x.to||location.pathname.startsWith(x.to+'/'))
   const visible=links.filter(l=>user?.permisos.includes(l.permission))
-  const commerce=visible.filter(l=>links.indexOf(l)<5),catalog=visible.filter(l=>links.indexOf(l)>=5&&links.indexOf(l)<10),operations=visible.filter(l=>links.indexOf(l)>=10)
+  const commerce=visible.filter(l=>links.indexOf(l)<7),catalog=visible.filter(l=>links.indexOf(l)>=7&&links.indexOf(l)<12),operations=visible.filter(l=>links.indexOf(l)>=12)
   const renderLink=(l:typeof links[number])=><NavLink title={l.label} to={l.to} key={l.to} onClick={()=>setOpen(false)} className={({isActive})=>'nav-link '+(isActive?'active':'')}><l.icon size={20}/><span>{l.label}</span></NavLink>
   return <div className={'admin-shell '+(collapsed?'sidebar-collapsed':'')}>
     {open&&<button aria-label="Cerrar menú" className="mobile-overlay" onClick={()=>setOpen(false)}/>}

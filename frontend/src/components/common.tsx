@@ -17,9 +17,9 @@ export const dateText=(v:string)=>{
 }
 export const dayLabel=(v:string)=>{const [,m,d]=v.split('-');return d+'/'+m}
 export const originLabel=(x:string)=>({pos:'Presencial',pedido:'Pedido',apartado:'Apartado'}[x]||x)
-export const statusLabel=(x:string)=>({completada:'Completada',recibida:'Recibida',cancelada:'Cancelada',cancelado:'Cancelado',pendiente:'Pendiente',confirmado:'Confirmado',preparando:'Preparando',enviado:'Enviado',entregado:'Entregado',activo:'Activo',inactivo:'Inactivo',descontinuado:'Descontinuado',liquidado:'Liquidado',convertido_venta:'Convertido',vencido:'Vencido',aprobada:'Aprobada',rechazada:'Rechazada',reembolsado:'Reembolsado'}[x]||x)
+export const statusLabel=(x:string)=>({completada:'Completada',recibida:'Recibida',cancelada:'Cancelada',cancelado:'Cancelado',pendiente:'Pendiente',confirmado:'Confirmado',preparando:'Preparando',enviado:'Enviado',entregado:'Entregado',activo:'Activo',inactivo:'Inactivo',descontinuado:'Descontinuado',liquidado:'Liquidado',convertido_venta:'Convertido',vencido:'Vencido',aprobada:'Aprobada',rechazada:'Rechazada',reembolsado:'Reembolsado',rechazado:'Rechazado',activa:'Activa',consumida:'Consumida',liberada:'Liberada',vencida:'Vencida'}[x]||x)
 export function Status({value}:{value:string}){
-  const tone=['completada','recibida','entregado','confirmado','convertido_venta','aprobada','liquidado','activo'].includes(value)?'positive':['cancelada','cancelado','rechazada','vencido'].includes(value)?'neutral':['pendiente','preparando','enviado'].includes(value)?'warning':'neutral'
+  const tone=['completada','recibida','entregado','confirmado','convertido_venta','aprobada','liquidado','activo','activa','consumida'].includes(value)?'positive':['cancelada','cancelado','rechazada','rechazado','vencido','vencida','liberada'].includes(value)?'neutral':['pendiente','preparando','enviado'].includes(value)?'warning':'neutral'
   return <span className={'status '+tone}><span aria-hidden="true" className="dot"/>{statusLabel(value)}</span>
 }
 export function Brand({dark=false}:{dark?:boolean}){return <div className={'brand '+(dark?'brand-dark':'')}><span className="brand-icon"><ShoppingBag size={22} strokeWidth={2.4}/></span><div><strong>CHINO'S<span className="brand-strong"> SHOES</span></strong><small>Administración</small></div></div>}

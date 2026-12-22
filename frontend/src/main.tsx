@@ -17,6 +17,8 @@ const WarehousesPage=lazy(()=>import('./pages/Suppliers').then(m=>({default:m.Wa
 const PurchasesPage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.PurchasesPage})))
 const NewPurchasePage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.NewPurchasePage})))
 const PurchaseDetailPage=lazy(()=>import('./pages/Purchases').then(m=>({default:m.PurchaseDetailPage})))
+const POSPage=lazy(()=>import('./pages/POS').then(m=>({default:m.POSPage})))
+const CustomersPage=lazy(()=>import('./pages/Customers').then(m=>({default:m.CustomersPage})))
 const RecordsPage=lazy(()=>import('./pages/Records').then(m=>({default:m.RecordsPage})))
 function Protected(){
   const {user,checking,problem,retry,logout}=useAuth()
@@ -40,6 +42,8 @@ createRoot(document.getElementById('root')!).render(
       <Route path="/admin" element={<AdminLayout/>}>
         <Route index element={<Landing/>}/>
         <Route path="dashboard" element={<Allowed permission="dashboard.ver"><DashboardPage/></Allowed>}/>
+        <Route path="pos" element={<Allowed permission="ventas.crear"><POSPage/></Allowed>}/>
+        <Route path="clientes" element={<Allowed permission="clientes.ver"><CustomersPage/></Allowed>}/>
         <Route path="ventas" element={<Allowed permission="ventas.ver"><RecordsPage key="ventas" kind="ventas"/></Allowed>}/>
         <Route path="pedidos" element={<Allowed permission="pedidos.gestionar"><RecordsPage key="pedidos" kind="pedidos"/></Allowed>}/>
         <Route path="apartados" element={<Allowed permission="apartados.gestionar"><RecordsPage key="apartados" kind="apartados"/></Allowed>}/>
